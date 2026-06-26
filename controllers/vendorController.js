@@ -5,13 +5,44 @@ const { db } = require("../config/db");
 // ===============================
 exports.getAllVendors = async (req, res) => {
   try {
-    const sql = "SELECT * FROM vendors ORDER BY id ASC";
-    const [results] = await db().query(sql);
+    const search = req.query.search ? String(req.query.search).trim() : null;
+    const page = parseInt(req.query.page) || 1;
+    const limit = parseInt(req.query.limit) || 10;
+    const offset = (page - 1) * limit;
+
+    const whereClauses = [];
+    const params = [];
+    const countParams = [];
+
+    if (search) {
+      whereClauses.push("(name LIKE ? OR address LIKE ? OR phone LIKE ?)");
+      params.push(`%${search}%`, `%${search}%`, `%${search}%`);
+      countParams.push(`%${search}%`, `%${search}%`, `%${search}%`);
+    }
+
+    const whereStr = whereClauses.length > 0 ? `WHERE ${whereClauses.join(" AND ")}` : "";
+
+    const [countResult] = await db().query(
+      `SELECT COUNT(*) as total FROM vendors ${whereStr}`,
+      countParams
+    );
+    const total = countResult[0].total;
+    const totalPages = Math.ceil(total / limit);
+
+    params.push(limit, offset);
+
+    const sql = `SELECT * FROM vendors ${whereStr} ORDER BY id ASC LIMIT ? OFFSET ?`;
+    const [results] = await db().query(sql, params);
 
     res.json({
       message: "Daftar vendor berhasil diambil",
       data: results,
-      count: results.length
+      pagination: {
+        total,
+        page,
+        limit,
+        total_pages: totalPages
+      }
     });
   } catch (error) {
     console.error("Error in getAllVendors:", error);
@@ -28,6 +59,11 @@ exports.getAllVendors = async (req, res) => {
 exports.getVendorById = async (req, res) => {
   try {
     const { id } = req.params;
+
+    if (!id || isNaN(id)) {
+      return res.status(400).json({ message: "ID vendor tidak valid" });
+    }
+
     const sql = "SELECT * FROM vendors WHERE id = ?";
     const [results] = await db().query(sql, [id]);
 
@@ -57,18 +93,27 @@ exports.createVendor = async (req, res) => {
   try {
     const { name, address, phone } = req.body;
 
+    if (!name || String(name).trim() === "") {
+      return res.status(400).json({ message: "Nama vendor wajib diisi" });
+    }
+
+    const [existing] = await db().query('SELECT id FROM vendors WHERE name = ?', [name.trim()]);
+    if (existing.length > 0) {
+      return res.status(400).json({ message: "Nama vendor sudah terdaftar" });
+    }
+
     const sql = `
       INSERT INTO vendors (name, address, phone)
       VALUES (?, ?, ?)
     `;
 
-    const [result] = await db().query(sql, [name, address || null, phone || null]);
+    const [result] = await db().query(sql, [name.trim(), address || null, phone || null]);
 
     res.status(201).json({
       message: "Vendor berhasil dibuat",
       data: {
         id: result.insertId,
-        name,
+        name: name.trim(),
         address: address || null,
         phone: phone || null,
         created_at: new Date()
@@ -91,7 +136,14 @@ exports.updateVendor = async (req, res) => {
     const { id } = req.params;
     const { name, address, phone } = req.body;
 
-    // Cek apakah vendor ada
+    if (!id || isNaN(id)) {
+      return res.status(400).json({ message: "ID vendor tidak valid" });
+    }
+
+    if (!name || String(name).trim() === "") {
+      return res.status(400).json({ message: "Nama vendor wajib diisi" });
+    }
+
     const [vendorCheck] = await db().query(
       'SELECT id FROM vendors WHERE id = ?',
       [id]
@@ -109,7 +161,7 @@ exports.updateVendor = async (req, res) => {
       WHERE id = ?
     `;
 
-    const [result] = await db().query(sql, [name, address || null, phone || null, id]);
+    await db().query(sql, [name.trim(), address || null, phone || null, id]);
 
     res.json({
       message: "Vendor berhasil diubah"
@@ -130,7 +182,10 @@ exports.deleteVendor = async (req, res) => {
   try {
     const { id } = req.params;
 
-    // Cek apakah vendor ada
+    if (!id || isNaN(id)) {
+      return res.status(400).json({ message: "ID vendor tidak valid" });
+    }
+
     const [vendorCheck] = await db().query(
       'SELECT id FROM vendors WHERE id = ?',
       [id]
@@ -142,7 +197,6 @@ exports.deleteVendor = async (req, res) => {
       });
     }
 
-    // Cek apakah ada procurement request yang menggunakan vendor ini
     const [procCheck] = await db().query(
       'SELECT COUNT(*) as count FROM procurement_requests WHERE vendor_id = ?',
       [id]
@@ -156,7 +210,7 @@ exports.deleteVendor = async (req, res) => {
     }
 
     const sql = "DELETE FROM vendors WHERE id = ?";
-    const [result] = await db().query(sql, [id]);
+    await db().query(sql, [id]);
 
     res.json({
       message: "Vendor berhasil dihapus"

@@ -9,6 +9,7 @@ const {
 
 const verifyToken = require("../middleware/authMiddleware");
 const authorizeRoles = require("../middleware/roleMiddleware");
+const auditLog = require("../middleware/auditMiddleware");
 
 router.get(
   "/",
@@ -28,6 +29,11 @@ router.post(
   "/",
   verifyToken,
   authorizeRoles("purchasing"),
+  auditLog(
+    "CREATE", "goods_receipt",
+    (req, body) => body?.receiptId || null,
+    (req, body) => `Purchasing mencatat penerimaan barang untuk PO ID ${req.body?.po_id}`
+  ),
   createGoodsReceipt
 );
 

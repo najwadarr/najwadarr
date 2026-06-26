@@ -9,3 +9,4 @@ dist/
 build/
 coverage/
 *.sql
+!db/init_schema.sql

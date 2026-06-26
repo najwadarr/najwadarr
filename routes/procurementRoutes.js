@@ -6,7 +6,8 @@ const {
   getProcurementById,
   createProcurement,
   updateProcurement,
-  deleteProcurement
+  deleteProcurement,
+  getTrackingById
 } = require("../controllers/procurementController");
 
 const {
@@ -16,8 +17,8 @@ const {
 
 const verifyToken = require("../middleware/authMiddleware");
 const authorizeRoles = require("../middleware/roleMiddleware");
+const auditLog = require("../middleware/auditMiddleware");
 
-// Admin bisa lihat semua, requester lihat miliknya sendiri, approver lihat semua
 router.get(
   "/",
   verifyToken,
@@ -25,7 +26,13 @@ router.get(
   getAllProcurements
 );
 
-// Detail pengajuan
+router.get(
+  "/:id/tracking",
+  verifyToken,
+  authorizeRoles("admin", "requester", "supervisor", "finance", "purchasing"),
+  getTrackingById
+);
+
 router.get(
   "/:id",
   verifyToken,
@@ -33,29 +40,41 @@ router.get(
   getProcurementById
 );
 
-// Requester membuat pengajuan dengan validasi
 router.post(
   "/",
   verifyToken,
   authorizeRoles("requester"),
   validateCreateProcurement,
+  auditLog(
+    "CREATE", "procurement_request",
+    (req, body) => body?.data?.id || null,
+    (req, body) => `Requester membuat pengajuan: ${body?.data?.item_name || ""}`
+  ),
   createProcurement
 );
 
-// Requester update pengajuan miliknya sendiri dengan validasi
 router.put(
   "/:id",
   verifyToken,
   authorizeRoles("requester"),
   validateUpdateProcurement,
+  auditLog(
+    "UPDATE", "procurement_request",
+    (req) => req.params.id,
+    (req) => `Requester mengubah pengajuan ID ${req.params.id}`
+  ),
   updateProcurement
 );
 
-// Requester hapus pengajuan miliknya sendiri
 router.delete(
   "/:id",
   verifyToken,
   authorizeRoles("requester"),
+  auditLog(
+    "DELETE", "procurement_request",
+    (req) => req.params.id,
+    (req) => `Requester menghapus pengajuan ID ${req.params.id}`
+  ),
   deleteProcurement
 );
 

@@ -1,12 +1,13 @@
-const { db } = require("../config/db");
+const { db } = require("../config/db"); // ambil koneksi database
 
 // ===============================
 // GET PROCUREMENT REPORT
 // ===============================
-exports.getProcurementReport = async (req, res) => {
+exports.getProcurementReport = async (req, res) => { // ambil laporan procurement
   try {
-    const { startDate, endDate } = req.query;
+    const { startDate, endDate } = req.query; // ambil filter tanggal dari query
 
+    // query hitung total request, total value, dan jumlah per status
     let sql = `
       SELECT
         COUNT(*) AS totalRequests,
@@ -30,44 +31,44 @@ exports.getProcurementReport = async (req, res) => {
       FROM procurement_requests
     `;
 
-    const params = [];
-    const whereClauses = [];
+    const params = []; // param untuk query
+    const whereClauses = []; // filter WHERE
 
-    if (startDate) {
+    if (startDate) { // filter start date
       const start = new Date(startDate);
 
-      if (isNaN(start.getTime())) {
+      if (isNaN(start.getTime())) { // cek format tanggal
         return res.status(400).json({
           message: "Invalid date format for startDate. Gunakan format YYYY-MM-DD"
         });
       }
 
-      whereClauses.push("DATE(created_at) >= ?");
+      whereClauses.push("DATE(created_at) >= ?"); // tambahin filter
       params.push(startDate);
     }
 
-    if (endDate) {
+    if (endDate) { // filter end date
       const end = new Date(endDate);
 
-      if (isNaN(end.getTime())) {
+      if (isNaN(end.getTime())) { // cek format tanggal
         return res.status(400).json({
           message: "Invalid date format for endDate. Gunakan format YYYY-MM-DD"
         });
       }
 
-      whereClauses.push("DATE(created_at) <= ?");
+      whereClauses.push("DATE(created_at) <= ?"); // tambahin filter
       params.push(endDate);
     }
 
-    if (whereClauses.length > 0) {
-      sql += ` WHERE ${whereClauses.join(" AND ")}`;
+    if (whereClauses.length > 0) { // kalau ada filter
+      sql += ` WHERE ${whereClauses.join(" AND ")}`; // gabungkan WHERE
     }
 
-    const [results] = await db().query(sql, params);
+    const [results] = await db().query(sql, params); // jalankan query
 
-    const report = results[0];
+    const report = results[0]; // ambil hasil pertama
 
-    res.json({
+    res.json({ // balikin report
       message: "Procurement report retrieved successfully",
       data: {
         totalRequests: Number(report.totalRequests || 0),
@@ -89,9 +90,9 @@ exports.getProcurementReport = async (req, res) => {
       }
     });
   } catch (error) {
-    console.error("Error in getProcurementReport:", error);
+    console.error("Error in getProcurementReport:", error); // log error
 
-    res.status(500).json({
+    res.status(500).json({ // kirim respon error
       message: "Failed to get procurement report",
       error: error.message
     });

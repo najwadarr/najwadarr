@@ -2,17 +2,18 @@
  * Validasi input untuk Approval
  */
 
+// validasi saat approve pengajuan
 exports.validateApproveRequest = (req, res, next) => {
-  const { note } = req.body;
+  const { note } = req.body; // ambil note dari body
 
-  const errors = [];
+  const errors = []; // simpan error
 
-  // note optional, tapi jika ada harus string
+  // note optional, tapi kalau dikirim harus string
   if (note && typeof note !== 'string') {
-    errors.push("note harus string");
+    errors.push("note harus string"); // tambah error kalau salah tipe
   }
 
-  // Return error jika ada
+  // kirim error kalau ada
   if (errors.length > 0) {
     return res.status(400).json({
       message: "Validasi gagal",
@@ -20,20 +21,21 @@ exports.validateApproveRequest = (req, res, next) => {
     });
   }
 
-  next();
+  next(); // lanjut ke controller kalau valid
 };
 
+// validasi saat reject pengajuan
 exports.validateRejectRequest = (req, res, next) => {
-  const { note } = req.body;
+  const { note } = req.body; // ambil note dari body
 
-  const errors = [];
+  const errors = []; // simpan error
 
-  // note WAJIB saat reject
+  // note wajib diisi saat reject, harus string dan tidak kosong
   if (!note || typeof note !== 'string' || note.trim() === '') {
-    errors.push("note wajib diisi saat reject");
+    errors.push("note wajib diisi saat reject"); // tambah error kalau kosong/salah tipe
   }
 
-  // Return error jika ada
+  // kirim error kalau ada
   if (errors.length > 0) {
     return res.status(400).json({
       message: "Validasi gagal",
@@ -41,5 +43,5 @@ exports.validateRejectRequest = (req, res, next) => {
     });
   }
 
-  next();
+  next(); // lanjut ke controller kalau valid
 };

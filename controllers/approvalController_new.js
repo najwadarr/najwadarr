@@ -23,30 +23,83 @@ const approvalFlow = {
 // ===============================
 exports.getAllApprovals = async (req, res) => {
   try {
+    const search = req.query.search ? String(req.query.search).trim() : null;
+    const statusFilter = req.query.status ? String(req.query.status).toLowerCase().trim() : null;
+    const page = parseInt(req.query.page) || 1;
+    const limit = parseInt(req.query.limit) || 10;
+    const offset = (page - 1) * limit;
+
+    const allowedStatuses = ["approved", "rejected", "pending"];
+
+    if (statusFilter && !allowedStatuses.includes(statusFilter)) {
+      return res.status(400).json({
+        message: "Status tidak valid",
+        allowed_statuses: allowedStatuses
+      });
+    }
+
+    const whereClauses = [];
+    const params = [];
+    const countParams = [];
+
+    if (statusFilter) {
+      whereClauses.push("approval_steps.status = ?");
+      params.push(statusFilter);
+      countParams.push(statusFilter);
+    }
+
+    if (search) {
+      whereClauses.push("(procurement_requests.item_name LIKE ? OR users.name LIKE ?)");
+      params.push(`%${search}%`, `%${search}%`);
+      countParams.push(`%${search}%`, `%${search}%`);
+    }
+
+    const whereStr = whereClauses.length > 0 ? `WHERE ${whereClauses.join(" AND ")}` : "";
+
+    const baseSql = `
+      FROM approval_steps
+      JOIN procurement_requests ON approval_steps.request_id = procurement_requests.id
+      JOIN roles ON approval_steps.approver_role_id = roles.id
+      JOIN users ON approval_steps.approver_user_id = users.id
+      ${whereStr}
+    `;
+
+    const [countResult] = await db().query(`SELECT COUNT(*) as total ${baseSql}`, countParams);
+    const total = countResult[0].total;
+    const totalPages = Math.ceil(total / limit);
+
+    params.push(limit, offset);
+
     const sql = `
-      SELECT 
+      SELECT
         approval_steps.id,
         approval_steps.request_id,
+        procurement_requests.item_name,
         approval_steps.step_order,
+        approval_steps.approver_role_id,
         roles.name AS approver_role,
+        approval_steps.approver_user_id,
         users.name AS approver_name,
         approval_steps.status,
         approval_steps.note,
         approval_steps.approved_at,
-        approval_steps.created_at,
-        approval_steps.updated_at
-      FROM approval_steps
-      JOIN roles ON approval_steps.approver_role_id = roles.id
-      LEFT JOIN users ON approval_steps.approver_user_id = users.id
+        approval_steps.created_at
+      ${baseSql}
       ORDER BY approval_steps.id ASC
+      LIMIT ? OFFSET ?
     `;
 
-    const [results] = await db().query(sql);
+    const [results] = await db().query(sql, params);
 
     res.json({
       message: "Riwayat approval berhasil diambil",
       data: results,
-      count: results.length
+      pagination: {
+        total,
+        page,
+        limit,
+        total_pages: totalPages
+      }
     });
   } catch (error) {
     console.error("Error in getAllApprovals:", error);
@@ -66,7 +119,10 @@ exports.approveRequest = async (req, res) => {
     const { note } = req.body;
     const userRole = req.user.role;
 
-    // Validasi role
+    if (!requestId || isNaN(requestId)) {
+      return res.status(400).json({ message: "ID pengajuan tidak valid" });
+    }
+
     if (!approvalFlow[userRole]) {
       return res.status(403).json({
         message: "Access denied. Role ini tidak termasuk alur approval."
@@ -75,7 +131,6 @@ exports.approveRequest = async (req, res) => {
 
     const roleConfig = approvalFlow[userRole];
 
-    // Cek request ada dan statusnya sesuai
     const [requestCheck] = await db().query(
       `SELECT id, status FROM procurement_requests WHERE id = ?`,
       [requestId]
@@ -94,13 +149,11 @@ exports.approveRequest = async (req, res) => {
       });
     }
 
-    // Update status procurement request
     await db().query(
       `UPDATE procurement_requests SET status = ? WHERE id = ?`,
       [roleConfig.nextStatus, requestId]
     );
 
-    // Cek role di database
     const [roleCheck] = await db().query(
       `SELECT id FROM roles WHERE name = ?`,
       [userRole]
@@ -114,18 +167,10 @@ exports.approveRequest = async (req, res) => {
 
     const roleId = roleCheck[0].id;
 
-    // Insert approval step
     await db().query(
       `INSERT INTO approval_steps (request_id, step_order, approver_role_id, approver_user_id, status, note, approved_at)
        VALUES (?, ?, ?, ?, ?, ?, NOW())`,
-      [
-        requestId,
-        roleConfig.stepOrder,
-        roleId,
-        req.user.id,
-        "approved",
-        note || null
-      ]
+      [requestId, roleConfig.stepOrder, roleId, req.user.id, "approved", note || null]
     );
 
     res.json({
@@ -157,16 +202,22 @@ exports.rejectRequest = async (req, res) => {
     const { note } = req.body;
     const userRole = req.user.role;
 
-    // Validasi role
+    if (!requestId || isNaN(requestId)) {
+      return res.status(400).json({ message: "ID pengajuan tidak valid" });
+    }
+
     if (!approvalFlow[userRole]) {
       return res.status(403).json({
         message: "Access denied. Role ini tidak termasuk alur approval."
       });
     }
 
+    if (!note || String(note).trim() === "") {
+      return res.status(400).json({ message: "Alasan penolakan (note) wajib diisi" });
+    }
+
     const roleConfig = approvalFlow[userRole];
 
-    // Cek request ada dan statusnya sesuai
     const [requestCheck] = await db().query(
       `SELECT id, status FROM procurement_requests WHERE id = ?`,
       [requestId]
@@ -185,13 +236,11 @@ exports.rejectRequest = async (req, res) => {
       });
     }
 
-    // Update status menjadi rejected
     await db().query(
       `UPDATE procurement_requests SET status = ? WHERE id = ?`,
       ["rejected", requestId]
     );
 
-    // Cek role di database
     const [roleCheck] = await db().query(
       `SELECT id FROM roles WHERE name = ?`,
       [userRole]
@@ -205,18 +254,10 @@ exports.rejectRequest = async (req, res) => {
 
     const roleId = roleCheck[0].id;
 
-    // Insert rejection step
     await db().query(
       `INSERT INTO approval_steps (request_id, step_order, approver_role_id, approver_user_id, status, note, approved_at)
        VALUES (?, ?, ?, ?, ?, ?, NOW())`,
-      [
-        requestId,
-        roleConfig.stepOrder,
-        roleId,
-        req.user.id,
-        "rejected",
-        note
-      ]
+      [requestId, roleConfig.stepOrder, roleId, req.user.id, "rejected", note]
     );
 
     res.json({

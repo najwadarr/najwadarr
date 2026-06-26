@@ -1,30 +1,36 @@
-/**
- * Validasi input untuk Procurement Requests
- */
-
+// validasi saat buat pengajuan procurement
 exports.validateCreateProcurement = (req, res, next) => {
-  const { vendor_id, item_name, item_description, quantity, unit_price } = req.body;
+  const { vendor_id, product_id, item_name, item_description, quantity, unit_price } = req.body;
 
   const errors = [];
 
-  // Validasi mandatory fields
-  if (!item_name || typeof item_name !== 'string' || item_name.trim() === '') {
-    errors.push("item_name wajib diisi dan harus string");
+  // kalau pakai product_id, item_name dan unit_price tidak wajib (diambil dari produk)
+  if (!product_id) {
+    if (!item_name || typeof item_name !== 'string' || item_name.trim() === '') {
+      errors.push("item_name wajib diisi jika tidak menggunakan product_id");
+    }
+    if (unit_price === undefined || unit_price === null) {
+      errors.push("unit_price wajib diisi jika tidak menggunakan product_id");
+    } else if (typeof unit_price !== 'number' || unit_price <= 0) {
+      errors.push("unit_price harus angka positif (> 0)");
+    }
   }
 
+  // quantity tetap wajib apapun
   if (quantity === undefined || quantity === null) {
     errors.push("quantity wajib diisi");
   } else if (typeof quantity !== 'number' || quantity <= 0) {
     errors.push("quantity harus angka positif (> 0)");
   }
 
-  if (unit_price === undefined || unit_price === null) {
-    errors.push("unit_price wajib diisi");
-  } else if (typeof unit_price !== 'number' || unit_price <= 0) {
-    errors.push("unit_price harus angka positif (> 0)");
+  // validasi product_id kalau dikirim
+  if (product_id !== undefined && product_id !== null) {
+    if (typeof product_id !== 'number' || product_id <= 0) {
+      errors.push("product_id harus angka positif");
+    }
   }
 
-  // Validasi optional fields
+  // validasi optional fields
   if (item_description && typeof item_description !== 'string') {
     errors.push("item_description harus string");
   }
@@ -35,7 +41,6 @@ exports.validateCreateProcurement = (req, res, next) => {
     }
   }
 
-  // Return error jika ada
   if (errors.length > 0) {
     return res.status(400).json({
       message: "Validasi gagal",
@@ -46,12 +51,12 @@ exports.validateCreateProcurement = (req, res, next) => {
   next();
 };
 
+// validasi saat update pengajuan procurement — tidak diubah
 exports.validateUpdateProcurement = (req, res, next) => {
   const { vendor_id, item_name, item_description, quantity, unit_price } = req.body;
 
   const errors = [];
 
-  // Semua field optional saat update, tapi jika ada harus valid
   if (item_name !== undefined) {
     if (typeof item_name !== 'string' || item_name.trim() === '') {
       errors.push("item_name harus string dan tidak kosong");
@@ -82,7 +87,6 @@ exports.validateUpdateProcurement = (req, res, next) => {
     }
   }
 
-  // Return error jika ada
   if (errors.length > 0) {
     return res.status(400).json({
       message: "Validasi gagal",

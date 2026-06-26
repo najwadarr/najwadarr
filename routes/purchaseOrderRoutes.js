@@ -9,6 +9,7 @@ const {
 
 const verifyToken = require("../middleware/authMiddleware");
 const authorizeRoles = require("../middleware/roleMiddleware");
+const auditLog = require("../middleware/auditMiddleware");
 
 router.get(
   "/",
@@ -28,6 +29,11 @@ router.post(
   "/",
   verifyToken,
   authorizeRoles("purchasing"),
+  auditLog(
+    "CREATE", "purchase_order",
+    (req, body) => body?.purchaseOrderId || null,
+    (req, body) => `Purchasing membuat PO ${body?.poNumber || ""} untuk procurement ID ${req.body?.procurement_id}`
+  ),
   createPurchaseOrder
 );
 
